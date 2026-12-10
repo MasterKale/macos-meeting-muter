@@ -27,11 +27,14 @@ const CONFIG = {
 
 // Button labels (title / description / help) seen in meeting UIs.
 // "live" = label offered while the device is ON (i.e. pressing it would turn it off).
+// "Mute"/"Unmute" labels that aren't about the mic: browser tab audio (Chrome's
+// "Mute tab", Safari's "Mute This Tab") and chat notifications (Slack's
+// "Mute conversation" / "Unmute channel" in the conversation header).
+const NOT_MIC = String.raw`(?!.*\b(tab|conversation|channel|thread|notifications?)\b)`
 const LABELS = {
-    // Excludes "Mute all" (participant list) and the browsers' own tab-audio
-    // buttons: Chrome's "Mute tab" and Safari's "Mute This Tab".
-    micLive:  /^(mute\b(?! all\b)(?!.*\btab\b)|turn off microphone|turn microphone off)/i,
-    micMuted: /^(unmute\b|turn on microphone|turn microphone on)/i,
+    // Also excludes "Mute all" (participant list).
+    micLive:  new RegExp(String.raw`^(mute\b(?! all\b)${NOT_MIC}|turn off microphone|turn microphone off)`, "i"),
+    micMuted: new RegExp(String.raw`^(unmute\b${NOT_MIC}|turn on microphone|turn microphone on)`, "i"),
     camLive:  /^(turn (the )?camera off|turn off camera|stop video|stop camera)/i,
     camOff:   /^(turn (the )?camera on|turn on camera|start video|start camera)/i,
 }
