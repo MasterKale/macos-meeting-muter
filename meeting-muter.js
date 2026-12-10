@@ -7,9 +7,11 @@
 // Strategies, per app:
 //   - "menu": click the app's own menu items (Zoom). Works in the background and
 //             the item title tells us the current state.
-//   - "ax":   find the in-call mic/camera buttons in the Accessibility tree, read
-//             their labels for state, and AXPress them (Teams, browsers).
-//   - fallback: send the app's keyboard shortcut directly to the app's process.
+//   - "ax":   find the in-call mic/camera buttons in the Accessibility tree and
+//             read their labels for state. Toggle with AXPress only if the button
+//             really supports it; Teams and Meet don't (they set preferShortcut).
+//   - shortcut: send the app's keyboard shortcut directly to the app's process.
+//             For browsers, the Meet window is made main first so it gets the keys.
 //
 // Requires: Accessibility + event-posting permissions for Hammerspoon 2.
 
