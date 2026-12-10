@@ -2,7 +2,7 @@
 
 A [Hammerspoon 2](https://www.hammerspoon.org/2/1.0.0-beta.8/js/) script that toggles the microphone and camera of meeting apps such as Microsoft Teams, Zoom and Google Meet with a single key, **without the meeting app needing focus**.
 
-- **F2** toggles the microphone, 
+- **F2** toggles the microphone
 - **F3** toggles the camera
 - F2 and F3 can be remapped to other keys, including use with modifiers
 - Muting happens *inside the meeting app*, so the app's own UI and other participants see the change
