@@ -28,8 +28,9 @@ const CONFIG = {
 // Button labels (title / description / help) seen in meeting UIs.
 // "live" = label offered while the device is ON (i.e. pressing it would turn it off).
 const LABELS = {
-    // Excludes "Mute all" (participant list) and Chrome's own "Mute tab" button.
-    micLive:  /^(mute\b(?! (all|tab)\b)|turn off microphone|turn microphone off)/i,
+    // Excludes "Mute all" (participant list) and the browsers' own tab-audio
+    // buttons: Chrome's "Mute tab" and Safari's "Mute This Tab".
+    micLive:  /^(mute\b(?! all\b)(?!.*\btab\b)|turn off microphone|turn microphone off)/i,
     micMuted: /^(unmute\b|turn on microphone|turn microphone on)/i,
     camLive:  /^(turn (the )?camera off|turn off camera|stop video|stop camera)/i,
     camOff:   /^(turn (the )?camera on|turn on camera|start video|start camera)/i,
@@ -60,23 +61,16 @@ const PROVIDERS = [
         shortcuts: { mic: [["cmd", "shift"], "m"], cam: [["cmd", "shift"], "o"] },
     },
     {
-        name: "Webex",
-        bundleIDs: ["Cisco-Systems.Spark"],
-        strategy: "ax",
-        shortcuts: { mic: [["cmd", "shift"], "m"], cam: [["cmd", "shift"], "v"] },
-    },
-    {
         name: "Slack",
         bundleIDs: ["com.tinyspeck.slackmacgap"],
         strategy: "ax",
-        // No shortcut fallback: Slack shortcuts only work inside a huddle window.
+        // Huddle buttons support AXPress, so they are pressed directly (no shortcut needed).
     },
     {
         name: "Meet",
         bundleIDs: [
-            "com.google.Chrome", "com.google.Chrome.dev", "com.google.Chrome.beta",
-            "com.google.Chrome.canary", "com.microsoft.edgemac", "com.brave.Browser",
-            "company.thebrowser.Browser", "com.apple.Safari",
+            "com.google.Chrome", "com.google.Chrome.dev",
+            "com.google.Chrome.beta", "com.google.Chrome.canary",
         ],
         strategy: "ax",           // AX reads state ("Turn off microphone" / "Turn off camera")...
         preferShortcut: true,     // ...but Meet's buttons ignore AXPress, so toggle via shortcut.
@@ -84,6 +78,15 @@ const PROVIDERS = [
         // The Meet window is made the browser's main window before sending, so the
         // keystroke reaches the Meet tab (it must be the active tab in that window).
         shortcuts: { mic: [["cmd"], "d"], cam: [["cmd"], "e"] },
+    },
+    {
+        // Status only: in the background, Safari ignores both AXPress on Meet's
+        // buttons and keystrokes posted to it.
+        name: "Meet",
+        bundleIDs: ["com.apple.Safari"],
+        strategy: "ax",
+        windowFilter: BROWSER_MEET_WINDOW,
+        readOnly: true,
     },
 ]
 
@@ -169,7 +172,9 @@ function axControls(provider, app) {
     const cached = axCache.get(app.pid)
     if (cached) {
         const stillValid = ["mic", "cam"].every(d => !cached[d] || classify(cached[d]))
-        if (stillValid && cached.mic) return cached
+        // Only trust a complete result: a search made while the page was still
+        // loading may have found only one control.
+        if (stillValid && cached.mic && cached.cam) return cached
     }
     const found = findControls(windowRoots(app, provider.windowFilter))
     if (found.mic || found.cam) axCache.set(app.pid, found)
@@ -204,6 +209,7 @@ function readState(provider, app) {
 }
 
 function toggle(provider, app, device /* "mic" | "cam" */) {
+    if (provider.readOnly) return false
     if (provider.strategy === "menu") {
         const m = provider.menu
         const names = device === "mic" ? [m.micLive, m.micMuted] : [m.camLive, m.camOff]
@@ -345,6 +351,11 @@ function doToggle(device) {
     const meeting = cached ? lastMeeting : activeMeeting()
     if (!meeting) {
         console.log("[meeting-muter] no meeting app found")
+        return
+    }
+    if (meeting.provider.readOnly) {
+        safe(() => hs.notify.show("Meeting Muter",
+            `Can't toggle ${meeting.provider.name} in ${meeting.app.name}; use the in-app controls.`))
         return
     }
     const ok = toggle(meeting.provider, meeting.app, device)
