@@ -40,9 +40,12 @@ const PROVIDERS = [
         name: "Zoom",
         bundleIDs: ["us.zoom.xos"],
         strategy: "menu",
+        // Items live in the "Meeting" menu, which only exists during a call.
+        // Path lookups take ~1ms vs ~20-450ms for searching all menus by name.
         menu: {
-            micLive: "Mute Audio", micMuted: "Unmute Audio",
-            camLive: "Stop Video", camOff: "Start Video",
+            path: ["Meeting"],
+            micLive: "Mute audio", micMuted: "Unmute audio",
+            camLive: "Stop video", camOff: "Start video",
         },
         shortcuts: { mic: [["cmd", "shift"], "a"], cam: [["cmd", "shift"], "v"] },
     },
@@ -176,7 +179,7 @@ function readState(provider, app) {
     if (provider.strategy === "menu") {
         const m = provider.menu
         const has = name => {
-            const item = safe(() => app.findMenuItemByName(name))
+            const item = safe(() => app.findMenuItemByPath([...m.path, name]))
             return !!(item && item.enabled !== false)
         }
         const mic = has(m.micLive) ? true : has(m.micMuted) ? false : null
@@ -198,7 +201,7 @@ function toggle(provider, app, device /* "mic" | "cam" */) {
         const m = provider.menu
         const names = device === "mic" ? [m.micLive, m.micMuted] : [m.camLive, m.camOff]
         for (const n of names) {
-            if (safe(() => app.selectMenuItemByName(n), false)) return true
+            if (safe(() => app.selectMenuItemByPath([...m.path, n]), false)) return true
         }
     } else if (!provider.preferShortcut) {
         // Only press elements that really support AXPress: some web views
@@ -293,8 +296,27 @@ function updateMenubar(meeting) {
     menubar.show()
 }
 
+// Apps can take ~1s to reflect a toggle in their UI (Zoom's menu does), so after
+// a toggle we show the expected state immediately and keep showing it until the
+// app catches up or the grace period expires.
+const PENDING_MS = 3000
+const CONFIRM_DELAYS = [0.3, 0.7, 1.2, 1.8, 2.5]
+const pending = {} // device -> { expected, until }
+let lastMeeting = null
+
+function applyPending(meeting) {
+    if (!meeting || !meeting.state.inCall) return
+    for (const device of Object.keys(pending)) {
+        const p = pending[device]
+        if (Date.now() > p.until || meeting.state[device] === p.expected) delete pending[device]
+        else meeting.state[device] = p.expected
+    }
+}
+
 function refresh() {
     const meeting = safe(() => activeMeeting())
+    applyPending(meeting)
+    lastMeeting = meeting
     updateMenubar(meeting)
     return meeting
 }
@@ -304,15 +326,22 @@ function refresh() {
 // ---------------------------------------------------------------------------
 
 function doToggle(device) {
-    const meeting = activeMeeting()
+    // Reuse the last poll's result (saves a full lookup) if it's still a live call.
+    const cached = lastMeeting && lastMeeting.state.inCall && safe(() => lastMeeting.app.isRunning, false)
+    const meeting = cached ? lastMeeting : activeMeeting()
     if (!meeting) {
         console.log("[meeting-muter] no meeting app found")
         return
     }
     const ok = toggle(meeting.provider, meeting.app, device)
     log(`toggle ${device} in ${meeting.provider.name}: ${ok}`)
-    // Give the app a moment to update its UI before reading state back.
-    hs.timer.doAfter(0.4, refresh)
+    const current = meeting.state[device]
+    if (ok && meeting.state.inCall && current !== null) {
+        pending[device] = { expected: !current, until: Date.now() + PENDING_MS }
+        meeting.state[device] = !current
+        updateMenubar(meeting)
+    }
+    for (const delay of CONFIRM_DELAYS) hs.timer.doAfter(delay, refresh)
 }
 
 function start() {
