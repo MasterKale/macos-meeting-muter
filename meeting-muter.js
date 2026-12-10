@@ -26,7 +26,8 @@ const CONFIG = {
 // Button labels (title / description / help) seen in meeting UIs.
 // "live" = label offered while the device is ON (i.e. pressing it would turn it off).
 const LABELS = {
-    micLive:  /^(mute\b(?! all)|turn off microphone|turn microphone off)/i,
+    // Excludes "Mute all" (participant list) and Chrome's own "Mute tab" button.
+    micLive:  /^(mute\b(?! (all|tab)\b)|turn off microphone|turn microphone off)/i,
     micMuted: /^(unmute\b|turn on microphone|turn microphone on)/i,
     camLive:  /^(turn (the )?camera off|turn off camera|stop video|stop camera)/i,
     camOff:   /^(turn (the )?camera on|turn on camera|start video|start camera)/i,
@@ -71,12 +72,16 @@ const PROVIDERS = [
     {
         name: "Meet",
         bundleIDs: [
-            "com.google.Chrome", "com.microsoft.edgemac", "com.brave.Browser",
+            "com.google.Chrome", "com.google.Chrome.dev", "com.google.Chrome.beta",
+            "com.google.Chrome.canary", "com.microsoft.edgemac", "com.brave.Browser",
             "company.thebrowser.Browser", "com.apple.Safari",
         ],
-        strategy: "ax",
+        strategy: "ax",           // AX reads state ("Turn off microphone" / "Turn off camera")...
+        preferShortcut: true,     // ...but Meet's buttons ignore AXPress, so toggle via shortcut.
         windowFilter: BROWSER_MEET_WINDOW,
-        // No shortcut fallback: keystrokes would hit whichever tab is active.
+        // The Meet window is made the browser's main window before sending, so the
+        // keystroke reaches the Meet tab (it must be the active tab in that window).
+        shortcuts: { mic: [["cmd"], "d"], cam: [["cmd"], "e"] },
     },
 ]
 
@@ -220,7 +225,14 @@ function toggle(provider, app, device /* "mic" | "cam" */) {
 function sendShortcut(provider, app, device) {
     const sc = provider.shortcuts && provider.shortcuts[device]
     if (!sc) return false
-    log(`fallback shortcut to ${provider.name}: ${sc[0].join("+")}+${sc[1]}`)
+    if (provider.windowFilter) {
+        // Only send if the target window exists, and make it the app's main
+        // window (without activating the app) so the keystroke lands there.
+        const win = windowRoots(app, provider.windowFilter)[0]
+        if (!win) return false
+        safe(() => win.setAttributeValue("AXMain", true))
+    }
+    log(`shortcut to ${provider.name}: ${sc[0].join("+")}+${sc[1]}`)
     hs.eventtap.keyStroke(sc[0], sc[1], app)
     return true
 }
